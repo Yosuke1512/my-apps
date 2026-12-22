@@ -6,12 +6,16 @@
 
 ## 使い方
 
-`index.html` をブラウザで開くだけです。
+公開版（GitHub Pages）: https://yosuke1512.github.io/my-apps/
+
+ローカルでは `index.html` をブラウザで開くだけです。
 
 ```bash
 # WSL から Windows のブラウザで開く
 wslview index.html
 ```
+
+`main` に push すると、GitHub Actions（`.github/workflows/deploy.yml`）で公開版が更新されます。
 
 - **＋ アプリを追加**: プレビュー画像・名前・起動先・説明・ステータス・タグ・リポジトリURLを登録
 - **GitHub から取り込み**: public リポジトリを一括登録（下記）
@@ -71,7 +75,7 @@ WSL のファイルを Windows のブラウザで開いている場合は、自�
 
 登録内容（画像を含む）はブラウザの localStorage に保存されます。
 
-- ブラウザごと・開き方ごと（`file://` と `http://localhost` など）に別の保存場所になります
+- ブラウザごと・開き方ごと（`file://`、公開版、`http://localhost` など）に別の保存場所になります
 - 保存できる容量は 5MB 程度です（画像1枚あたり数十KB）
 - ブラウザのサイトデータを消すと消えます
 
