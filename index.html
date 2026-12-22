@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Apps</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page">
+    <header class="header">
+      <div class="header__title">
+        <h1>My Apps</h1>
+        <span id="count" class="count">0 件</span>
+      </div>
+      <div class="header__actions">
+        <button type="button" id="importBtn" class="btn">読み込み</button>
+        <button type="button" id="exportBtn" class="btn">書き出し</button>
+        <button type="button" id="githubBtn" class="btn">GitHub から取り込み</button>
+        <button type="button" id="addBtn" class="btn btn--primary">＋ アプリを追加</button>
+      </div>
+    </header>
+
+    <section class="toolbar" aria-label="絞り込み">
+      <input id="search" class="field toolbar__search" type="search" placeholder="名前・説明・タグで検索（/）">
+      <select id="statusFilter" class="field" aria-label="ステータス">
+        <option value="">全ステータス</option>
+        <option value="developing">開発中</option>
+        <option value="done">完成</option>
+        <option value="paused">休止中</option>
+      </select>
+      <select id="sort" class="field" aria-label="並び順">
+        <option value="updated">更新が新しい順</option>
+        <option value="created">登録が新しい順</option>
+        <option value="name">名前順</option>
+      </select>
+    </section>
+
+    <nav id="tagBar" class="tag-bar" aria-label="タグ" hidden></nav>
+
+    <main id="grid" class="grid"></main>
+
+    <div id="empty" class="empty" hidden>
+      <p id="emptyText"></p>
+      <button type="button" id="emptyAddBtn" class="btn btn--primary">＋ 最初のアプリを追加</button>
+      <button type="button" id="emptyGithubBtn" class="btn">GitHub から取り込み</button>
+      <button type="button" id="emptyClearBtn" class="btn">条件をクリア</button>
+    </div>
+  </div>
+
+  <dialog id="editDialog" class="dialog">
+    <form id="editForm" class="form" novalidate>
+      <h2 id="dialogTitle">アプリを追加</h2>
+
+      <div class="image-field">
+        <button type="button" id="imageZone" class="image-zone" aria-label="プレビュー画像を選択">
+          <img id="imagePreview" alt="" hidden>
+          <span id="imagePlaceholder" class="image-zone__placeholder">画像なし</span>
+        </button>
+        <div class="image-field__side">
+          <span class="image-field__label">プレビュー画像</span>
+          <p class="hint">クリックで選択、ドラッグ＆ドロップ、またはスクリーンショット（Win+Shift+S）を Ctrl+V で貼り付け</p>
+          <div class="image-field__actions">
+            <button type="button" id="imagePickBtn" class="btn btn--sm">画像を選択</button>
+            <button type="button" id="imageRemoveBtn" class="btn btn--sm btn--danger">画像を削除</button>
+          </div>
+        </div>
+        <input type="file" id="imageInput" accept="image/*" hidden>
+      </div>
+
+      <label>
+        <span>名前 <span class="required">*</span></span>
+        <input name="name" class="field" maxlength="80" autocomplete="off">
+      </label>
+      <label>
+        起動先
+        <input name="launch" class="field field--mono" placeholder="~/dev/personal/Calculator または https://..." autocomplete="off">
+        <span id="launchHint" class="hint"></span>
+      </label>
+      <label>
+        説明
+        <textarea name="description" class="field" rows="2" placeholder="どんなアプリか、作った目的など"></textarea>
+      </label>
+      <div class="form__row">
+        <label>
+          ステータス
+          <select name="status" class="field">
+            <option value="developing">開発中</option>
+            <option value="done">完成</option>
+            <option value="paused">休止中</option>
+          </select>
+        </label>
+        <label>
+          タグ（カンマ区切り）
+          <input name="tags" class="field" placeholder="JavaScript, Canvas" autocomplete="off">
+        </label>
+      </div>
+      <label>
+        リポジトリURL
+        <input name="repoUrl" class="field" type="url" placeholder="https://github.com/..." autocomplete="off">
+      </label>
+      <p id="formError" class="form__error" role="alert" hidden></p>
+      <div class="form__actions">
+        <button type="button" id="deleteBtn" class="btn btn--danger">削除</button>
+        <span class="spacer"></span>
+        <button type="button" id="cancelBtn" class="btn">キャンセル</button>
+        <button type="submit" class="btn btn--primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="ghDialog" class="dialog dialog--wide">
+    <form id="ghForm" class="form" novalidate>
+      <h2>GitHub から取り込み</h2>
+      <p class="hint">public リポジトリの一覧を取得します。GitHub Pages を公開しているリポジトリは、その URL が起動先になります。</p>
+      <div class="gh-user">
+        <input id="ghUser" class="field" placeholder="GitHub のユーザー名" autocomplete="off" spellcheck="false" aria-label="GitHub のユーザー名">
+        <button type="submit" id="ghFetchBtn" class="btn">取得</button>
+      </div>
+      <p id="ghStatus" class="hint" role="status"></p>
+
+      <div id="ghResult" class="gh-result" hidden>
+        <div class="gh-options">
+          <label class="check"><input type="checkbox" id="ghUseImage"> 画像がないアプリには GitHub のカード画像を使う</label>
+          <label class="check" id="ghForksLabel"><input type="checkbox" id="ghShowForks"> フォークも表示</label>
+        </div>
+        <div class="gh-bulk">
+          <button type="button" id="ghSelectAll" class="btn btn--sm">すべて選択</button>
+          <button type="button" id="ghSelectNone" class="btn btn--sm">すべて解除</button>
+        </div>
+        <ul id="ghList" class="gh-list"></ul>
+        <p class="hint">登録済みのアプリは、空欄の項目だけを GitHub の情報で埋めます。チェックを外したリポジトリは、次回もチェックが外れた状態で表示されます。</p>
+      </div>
+
+      <p id="ghError" class="form__error" role="alert" hidden></p>
+      <div class="form__actions">
+        <span class="spacer"></span>
+        <button type="button" id="ghCancelBtn" class="btn">キャンセル</button>
+        <button type="button" id="ghImportBtn" class="btn btn--primary" disabled>取り込む</button>
+      </div>
+    </form>
+  </dialog>
+
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
