@@ -182,6 +182,11 @@ function localFileUrl(path, base) {
   return new URL(`file://${base.host}${prefix}${target}`);
 }
 
+// ~/ や / で始まるパスなど、index.html をファイルとして開いたときだけ使える起動先
+function isLocalPath(value) {
+  return /^(~\/|\/|\.{1,2}[\\/]|[a-z]:[\\/]|\\\\|file:)/i.test(String(value ?? '').trim());
+}
+
 // 起動先の入力を開けるURL（http / https / file）に変換する。開けなければ null
 function resolveLaunch(value, base = new URL(location.href)) {
   const text = String(value ?? '').trim();
@@ -199,7 +204,10 @@ function resolveLaunch(value, base = new URL(location.href)) {
   } catch {
     return null;
   }
-  return url && ['http:', 'https:', 'file:'].includes(url.protocol) ? url.href : null;
+  if (!url || !['http:', 'https:', 'file:'].includes(url.protocol)) return null;
+  // Web 上（GitHub Pages など）で開いたページからは、ブラウザが file: のリンクを開かせない
+  if (url.protocol === 'file:' && base.protocol !== 'file:') return null;
+  return url.href;
 }
 
 // ---------- 表示 ----------
@@ -305,7 +313,11 @@ function renderTile(app) {
       'div',
       { className: 'tile__thumb' },
       renderThumb(app),
-      h('span', { className: 'tile__overlay', 'aria-hidden': 'true' }, h('span', { className: 'tile__play' }, url ? '▶ 起動' : '起動先を設定')),
+      h(
+        'span',
+        { className: 'tile__overlay', 'aria-hidden': 'true' },
+        h('span', { className: 'tile__play' }, url ? '▶ 起動' : app.launch ? 'ローカルでのみ起動できます' : '起動先を設定'),
+      ),
     ),
     h('button', { type: 'button', className: 'tile__edit', title: '編集', 'aria-label': `${app.name} を編集`, onclick: () => openDialog(app) }, '✎'),
     h(
@@ -412,6 +424,8 @@ function updateLaunchHint() {
     } catch {
       text = `→ ${url}`;
     }
+  } else if (value && isLocalPath(value) && location.protocol !== 'file:') {
+    text = 'ローカルのパスは、index.html をファイルとして開いたときだけ起動できます（Web 上では http(s) の URL を指定してください）';
   } else if (value) {
     text = 'この形式は開けません（http(s) の URL か、~/ や / で始まるパスにしてください）';
   }
@@ -449,7 +463,8 @@ function submitForm(event) {
     showFormError('名前を入力してください', field('name'));
     return;
   }
-  if (data.launch.trim() && !resolveLaunch(data.launch)) {
+  // ローカルのパスは Web 上では開けないが、ファイルとして開いたときのために保存は許す
+  if (data.launch.trim() && !resolveLaunch(data.launch) && !isLocalPath(data.launch)) {
     showFormError('起動先を開ける形式にしてください', field('launch'));
     return;
   }
