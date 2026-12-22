@@ -3,6 +3,7 @@
 const STORAGE_KEY = 'myapps.v1';
 const SETTINGS_KEY = 'myapps.settings.v1';
 const THUMB_MAX = 800; // プレビュー画像を縮小するときの最大の幅・高さ(px)
+const SELF_REPO_NAME = 'my-apps'; // このアプリ自身のリポジトリ。取り込み候補にもタイルにも出さない
 
 const STATUSES = {
   developing: '開発中',
@@ -113,10 +114,14 @@ function normalizeApp(raw) {
   };
 }
 
+const isSelfRepoName = (name) => name.toLowerCase() === SELF_REPO_NAME;
+const isSelfApp = (app) => isSelfRepoName(repoKey(app.repoUrl)?.split('/')[1] ?? '');
+
+// 取り込み済みのこのアプリ自身は除く（次の保存で消える）
 function loadApps() {
   try {
     const data = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
-    return Array.isArray(data) ? data.map(normalizeApp).filter(Boolean) : [];
+    return Array.isArray(data) ? data.map(normalizeApp).filter((app) => app && !isSelfApp(app)) : [];
   } catch {
     return [];
   }
@@ -519,7 +524,7 @@ async function importApps(file) {
   const byId = new Map(state.apps.map((app) => [app.id, app]));
   let added = 0;
   let updated = 0;
-  for (const app of list.map(normalizeApp).filter(Boolean)) {
+  for (const app of list.map(normalizeApp).filter((item) => item && !isSelfApp(item))) {
     if (byId.has(app.id)) updated++;
     else added++;
     byId.set(app.id, app);
@@ -721,7 +726,7 @@ async function loadRepos() {
   els.ghFetchBtn.disabled = true;
   els.ghStatus.textContent = `${user} のリポジトリを取得中…`;
   try {
-    const repos = await fetchRepos(user);
+    const repos = (await fetchRepos(user)).filter((repo) => !isSelfRepoName(repo.name));
     if (request !== gh.request) return;
     settings.githubUser = user;
     saveSettings();
