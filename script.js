@@ -136,7 +136,22 @@ function commit(apps) {
   }
   state.apps = apps;
   render();
+  if (apps.length > 0) requestPersistentStorage();
   return true;
+}
+
+// ブラウザの容量が足りなくなったときに、保存データを自動で消さないよう頼む。
+// Chrome / Edge はブックマークの有無などから自動で判断し、Firefox は許可を求める表示を出すので、
+// データがあるときだけ、1回の表示につき1回だけ頼む
+let persistRequested = false;
+async function requestPersistentStorage() {
+  if (persistRequested || !navigator.storage?.persist) return;
+  persistRequested = true;
+  try {
+    if (!(await navigator.storage.persisted())) await navigator.storage.persist();
+  } catch {
+    // 頼めなくても通常どおり保存はできる
+  }
 }
 
 const SAVE_FAILED = '保存できませんでした。ブラウザの保存容量がいっぱいの可能性があります（画像を減らしてください）';
@@ -914,3 +929,4 @@ window.addEventListener('storage', (event) => {
 
 state.apps = loadApps();
 render();
+if (state.apps.length > 0) requestPersistentStorage();
