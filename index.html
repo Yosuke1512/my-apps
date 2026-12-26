@@ -78,6 +78,11 @@
         <span id="launchHint" class="hint"></span>
       </label>
       <label>
+        ダウンロード（Windows / Linux アプリ）
+        <textarea name="downloads" class="field field--mono" rows="2" placeholder="https://.../app-setup.exe" autocomplete="off" spellcheck="false"></textarea>
+        <span class="hint">インストーラーなどのURLを1行に1つ。OS は拡張子（.exe / .msi / .AppImage / .deb / .rpm など）で判定します</span>
+      </label>
+      <label>
         説明
         <textarea name="description" class="field" rows="2" placeholder="どんなアプリか、作った目的など"></textarea>
       </label>
@@ -112,7 +117,7 @@
   <dialog id="ghDialog" class="dialog dialog--wide">
     <form id="ghForm" class="form" novalidate>
       <h2>GitHub から取り込み</h2>
-      <p class="hint">public リポジトリの一覧を取得します。GitHub Pages を公開しているリポジトリは、その URL が起動先になります。</p>
+      <p class="hint">public リポジトリの一覧を取得します。GitHub Pages を公開しているリポジトリは、その URL が起動先になります。Releases に Windows / Linux 用のファイルがあれば、ダウンロードできるように登録します。</p>
       <div class="gh-user">
         <input id="ghUser" class="field" placeholder="GitHub のユーザー名" autocomplete="off" spellcheck="false" aria-label="GitHub のユーザー名">
         <button type="submit" id="ghFetchBtn" class="btn">取得</button>
@@ -129,7 +134,7 @@
           <button type="button" id="ghSelectNone" class="btn btn--sm">すべて解除</button>
         </div>
         <ul id="ghList" class="gh-list"></ul>
-        <p class="hint">登録済みのアプリは、空欄の項目だけを GitHub の情報で埋めます。チェックを外したリポジトリは、次回もチェックが外れた状態で表示されます。</p>
+        <p class="hint">登録済みのアプリは、空欄の項目だけを GitHub の情報で埋めます（ダウンロードは最新のリリースに更新します）。チェックを外したリポジトリは、次回もチェックが外れた状態で表示されます。</p>
       </div>
 
       <p id="ghError" class="form__error" role="alert" hidden></p>

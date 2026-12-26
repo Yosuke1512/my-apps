@@ -11,6 +11,29 @@ const STATUSES = {
   paused: '休止中',
 };
 
+// ダウンロードできるファイル。並び順がタイルに出す順（先頭ほど優先）。
+// needsName が付いた形式は中身の OS が拡張子では分からないので、ファイル名に OS 名があるものだけ扱う
+const PACKAGE_TYPES = [
+  { os: 'windows', ext: '.exe' },
+  { os: 'windows', ext: '.msi' },
+  { os: 'windows', ext: '.msix' },
+  { os: 'windows', ext: '.msixbundle' },
+  { os: 'windows', ext: '.zip', needsName: true },
+  { os: 'linux', ext: '.appimage', label: '.AppImage' },
+  { os: 'linux', ext: '.deb' },
+  { os: 'linux', ext: '.rpm' },
+  { os: 'linux', ext: '.flatpak' },
+  { os: 'linux', ext: '.snap' },
+  { os: 'linux', ext: '.tar.gz', needsName: true },
+  { os: 'linux', ext: '.tgz', needsName: true },
+  { os: 'linux', ext: '.tar.xz', needsName: true },
+  { os: 'linux', ext: '.zip', needsName: true },
+];
+
+const OS_LABELS = { windows: 'Windows', linux: 'Linux' };
+// 「darwin」を Windows と間違えないよう、win は単語の区切りで見る
+const OS_NAMES = { windows: /(^|[^a-z])win(dows)?(32|64)?([^a-z]|$)/i, linux: /linux/i };
+
 const state = {
   apps: [],
   query: '',
@@ -108,6 +131,7 @@ function normalizeApp(raw) {
     // 以前の版の demoUrl / path は起動先として引き継ぐ
     launch: String(raw.launch || raw.demoUrl || raw.path || '').trim(),
     repoUrl: String(raw.repoUrl ?? '').trim(),
+    downloads: parseDownloads(raw.downloads),
     image: safeImage(raw.image),
     createdAt: validDate(raw.createdAt) ?? now,
     updatedAt: validDate(raw.updatedAt) ?? now,
@@ -173,6 +197,41 @@ function completeUrl(value) {
   const text = value.trim();
   if (!text || /^[a-z][a-z\d+.-]*:/i.test(text)) return text;
   return `https://${text}`;
+}
+
+// ダウンロードの URL から、OS・形式・（GitHub のリリースなら）版を読み取る。対象外のファイルなら null
+function describeDownload(value) {
+  const href = safeUrl(value);
+  if (!href) return null;
+  const { pathname } = new URL(href);
+  let file = pathname.split('/').pop();
+  let version = pathname.match(/\/releases\/download\/([^/]+)\//)?.[1] ?? '';
+  try {
+    file = decodeURIComponent(file);
+    version = decodeURIComponent(version);
+  } catch {
+    // 読めない % が入っていても、そのままの名前で判定する
+  }
+  const order = PACKAGE_TYPES.findIndex(
+    ({ os, ext, needsName }) => file.toLowerCase().endsWith(ext) && (!needsName || OS_NAMES[os].test(file)),
+  );
+  if (order < 0) return null;
+  const { os, ext, label = ext } = PACKAGE_TYPES[order];
+  const arm = /arm64|aarch64/i.test(file);
+  return { url: href, file, version, os, arm, order, label: `${OS_LABELS[os]} ${label}${arm ? ' (ARM)' : ''}` };
+}
+
+// 改行区切りの文字列か配列を、ダウンロードできる URL の配列にする（並びは PACKAGE_TYPES の順、ARM 版は後ろ）
+function parseDownloads(value) {
+  const list = Array.isArray(value) ? value : String(value ?? '').split(/\s+/);
+  const found = list.map((item) => describeDownload(completeUrl(String(item)))).filter(Boolean);
+  found.sort((a, b) => a.arm - b.arm || a.order - b.order);
+  return [...new Set(found.map((item) => item.url))];
+}
+
+function viewerOs() {
+  if (/windows/i.test(navigator.userAgent)) return 'windows';
+  return /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent) ? 'linux' : '';
 }
 
 // フォルダが指定されたら中の index.html を開く
@@ -244,7 +303,8 @@ function visibleApps() {
   const apps = state.apps.filter((app) => {
     if (state.status && app.status !== state.status) return false;
     if (state.tag && !app.tags.includes(state.tag)) return false;
-    const haystack = [app.name, app.description, app.launch, ...app.tags].join('\n').toLowerCase();
+    const downloads = app.downloads.map((url) => describeDownload(url).label);
+    const haystack = [app.name, app.description, app.launch, ...app.tags, ...downloads].join('\n').toLowerCase();
     return words.every((word) => haystack.includes(word));
   });
   const sorters = {
@@ -316,9 +376,14 @@ function renderThumb(app) {
 function renderTile(app) {
   const url = resolveLaunch(app.launch);
   const repo = safeUrl(app.repoUrl);
-  // 名前のリンクをタイル全体に広げて、どこをクリックしても起動する
-  const link = url
-    ? h('a', { className: 'tile__link', href: url, target: '_blank', rel: 'noopener noreferrer', title: `${app.name} を起動` }, app.name)
+  const downloads = app.downloads.map(describeDownload);
+  // 開ける起動先がなければ、見ている OS 向け（なければ先頭）のファイルをダウンロードする
+  const main = url ? null : (downloads.find((item) => item.os === viewerOs()) ?? downloads[0]);
+  const mainLabel = main && `${main.label} をダウンロード`;
+  // 名前のリンクをタイル全体に広げて、どこをクリックしても起動（またはダウンロード）する
+  const href = url ?? main?.url;
+  const link = href
+    ? h('a', { className: 'tile__link', href, target: '_blank', rel: 'noopener noreferrer', title: main ? `${app.name}: ${mainLabel}` : `${app.name} を起動` }, app.name)
     : h('button', { type: 'button', className: 'tile__link', title: '起動先を設定', onclick: () => openDialog(app, 'launch') }, app.name);
 
   return h(
@@ -331,7 +396,7 @@ function renderTile(app) {
       h(
         'span',
         { className: 'tile__overlay', 'aria-hidden': 'true' },
-        h('span', { className: 'tile__play' }, url ? '▶ 起動' : app.launch ? 'ローカルでのみ起動できます' : '起動先を設定'),
+        h('span', { className: 'tile__play' }, url ? '▶ 起動' : main ? `⬇ ${mainLabel}` : app.launch ? 'ローカルでのみ起動できます' : '起動先を設定'),
       ),
     ),
     h('button', { type: 'button', className: 'tile__edit', title: '編集', 'aria-label': `${app.name} を編集`, onclick: () => openDialog(app) }, '✎'),
@@ -345,6 +410,19 @@ function renderTile(app) {
         h('span', { className: `status status--${app.status}` }, STATUSES[app.status]),
       ),
       app.description && h('p', { className: 'tile__desc', title: app.description }, app.description),
+      downloads.length > 0 &&
+        h(
+          'div',
+          { className: 'tile__downloads' },
+          downloads.map((item) =>
+            h(
+              'a',
+              { className: 'download', href: item.url, target: '_blank', rel: 'noopener noreferrer', title: [item.file, item.version].filter(Boolean).join('\n') },
+              `⬇ ${item.label}`,
+            ),
+          ),
+          downloads[0].version && h('span', { className: 'tile__version' }, downloads[0].version),
+        ),
       (app.tags.length > 0 || repo) &&
         h(
           'div',
@@ -457,6 +535,7 @@ function openDialog(app = null, focusName = 'name') {
   if (app) {
     for (const key of ['name', 'launch', 'description', 'status', 'repoUrl']) field(key).value = app[key];
     field('tags').value = app.tags.join(', ');
+    field('downloads').value = app.downloads.join('\n');
   }
   setDraftImage(app?.image ?? '');
   updateLaunchHint();
@@ -481,6 +560,11 @@ function submitForm(event) {
   // ローカルのパスは Web 上では開けないが、ファイルとして開いたときのために保存は許す
   if (data.launch.trim() && !resolveLaunch(data.launch) && !isLocalPath(data.launch)) {
     showFormError('起動先を開ける形式にしてください', field('launch'));
+    return;
+  }
+  const badDownload = data.downloads.split(/\s+/).find((item) => item && !describeDownload(completeUrl(item)));
+  if (badDownload) {
+    showFormError(`Windows / Linux 用のファイルのURLではありません: ${badDownload}`, field('downloads'));
     return;
   }
   data.repoUrl = completeUrl(data.repoUrl);
@@ -592,8 +676,12 @@ function saveSettings() {
 
 const settings = loadSettings();
 
+const RELEASE_CACHE_MS = 10 * 60 * 1000;
+
 const gh = {
   repos: [],
+  releases: new Map(), // full_name → { downloads, at }。API の回数を節約するため少しの間だけ覚えておく
+  releaseQueue: Promise.resolve(), // リリースの確認が重ならないよう順番に行う
   selected: new Set(), // full_name
   showForks: false,
   request: 0,
@@ -621,6 +709,7 @@ function appFromRepo(repo) {
     status: repo.archived ? 'paused' : 'developing',
     tags: [repo.language, ...(repo.topics ?? [])].filter(Boolean),
     launch: launchFromRepo(repo),
+    downloads: releaseDownloads(repo),
     repoUrl: repo.html_url,
     image: settings.useGithubImage ? `https://opengraph.githubassets.com/1/${repo.full_name}` : '',
     createdAt: repo.created_at,
@@ -637,7 +726,15 @@ function findLinkedApp(repo, apps) {
   );
 }
 
-// 手で編集した内容を消さないよう、空欄の項目だけを GitHub の情報で埋める
+// 新しいリリースが出たら差し替える。手で書いた別の場所の URL があるときや、リリースが取れなかったときは変えない
+function latestDownloads(app, repo) {
+  const fresh = releaseDownloads(repo);
+  const prefix = `https://github.com/${repo.full_name}/releases/download/`.toLowerCase();
+  const fromRelease = app.downloads.every((url) => url.toLowerCase().startsWith(prefix));
+  return fresh.length > 0 && fromRelease ? fresh : app.downloads;
+}
+
+// 手で編集した内容を消さないよう、空欄の項目だけを GitHub の情報で埋める（ダウンロードだけは最新のリリースに追従する）
 function fillFromRepo(app, repo) {
   const fresh = appFromRepo(repo);
   return {
@@ -645,33 +742,77 @@ function fillFromRepo(app, repo) {
     description: app.description || fresh.description,
     tags: app.tags.length > 0 ? app.tags : fresh.tags,
     launch: app.launch || fresh.launch,
+    downloads: latestDownloads(app, repo),
     repoUrl: app.repoUrl || fresh.repoUrl,
     image: app.image || fresh.image,
     updatedAt: fresh.updatedAt > app.updatedAt ? fresh.updatedAt : app.updatedAt,
   };
 }
 
+async function githubFetch(url) {
+  let res;
+  try {
+    res = await fetch(url);
+  } catch {
+    throw new Error('GitHub に接続できませんでした。ネットワークを確認してください');
+  }
+  if (res.status === 403 || res.status === 429) {
+    const reset = Number(res.headers.get('x-ratelimit-reset'));
+    const at = reset ? new Date(reset * 1000).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) : '';
+    throw new Error(`GitHub API の利用回数の上限（1時間に60回）に達しました。${at ? `${at} 以降に` : 'しばらくしてから'}もう一度お試しください`);
+  }
+  return res;
+}
+
 async function fetchRepos(user) {
   const repos = [];
   let url = `https://api.github.com/users/${encodeURIComponent(user)}/repos?per_page=100&sort=pushed&type=owner`;
   while (url) {
-    let res;
-    try {
-      res = await fetch(url);
-    } catch {
-      throw new Error('GitHub に接続できませんでした。ネットワークを確認してください');
-    }
+    const res = await githubFetch(url);
     if (res.status === 404) throw new Error(`ユーザー「${user}」が見つかりません`);
-    if (res.status === 403 || res.status === 429) {
-      const reset = Number(res.headers.get('x-ratelimit-reset'));
-      const at = reset ? new Date(reset * 1000).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) : '';
-      throw new Error(`GitHub API の利用回数の上限（1時間に60回）に達しました。${at ? `${at} 以降に` : 'しばらくしてから'}もう一度お試しください`);
-    }
     if (!res.ok) throw new Error(`取得に失敗しました（HTTP ${res.status}）`);
     repos.push(...(await res.json()));
     url = res.headers.get('link')?.match(/<([^>]+)>;\s*rel="next"/)?.[1] ?? null;
   }
   return repos;
+}
+
+// Windows / Linux 用のファイルが付いた最新のリリースを使う。正式版がなければ Pre-release を使う
+async function fetchDownloads(repo) {
+  const res = await githubFetch(`https://api.github.com/repos/${repo.full_name}/releases?per_page=20`);
+  if (!res.ok) throw new Error(`リリースの取得に失敗しました（HTTP ${res.status}）`);
+  const releases = (await res.json())
+    .filter((release) => !release.draft)
+    .map((release) => ({
+      prerelease: release.prerelease,
+      downloads: parseDownloads(release.assets.map((asset) => asset.browser_download_url)),
+    }))
+    .filter((release) => release.downloads.length > 0);
+  return (releases.find((release) => !release.prerelease) ?? releases[0])?.downloads ?? [];
+}
+
+const releaseDownloads = (repo) => gh.releases.get(repo.full_name)?.downloads ?? [];
+
+// まだ確認していないリポジトリのリリースを調べる。1件でも失敗したら残りはやめて、そのエラーを返す
+function loadReleases(repos) {
+  const run = async () => {
+    const queue = repos.filter((repo) => !(Date.now() - gh.releases.get(repo.full_name)?.at < RELEASE_CACHE_MS));
+    let failure = null;
+    const worker = async () => {
+      while (queue.length > 0 && !failure) {
+        const repo = queue.shift();
+        try {
+          gh.releases.set(repo.full_name, { downloads: await fetchDownloads(repo), at: Date.now() });
+        } catch (error) {
+          failure = error;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    return failure;
+  };
+  gh.releaseQueue = gh.releaseQueue.then(run);
+  return gh.releaseQueue;
 }
 
 function visibleRepos() {
@@ -691,6 +832,18 @@ function updateImportButton() {
   const count = selectedRepos().length;
   els.ghImportBtn.disabled = count === 0;
   els.ghImportBtn.textContent = count > 0 ? `${count} 件を取り込む` : '取り込む';
+}
+
+function osBadges(repo) {
+  const systems = new Set(releaseDownloads(repo).map((url) => describeDownload(url).os));
+  return [...systems].map((os) => h('span', { className: 'badge badge--launch' }, OS_LABELS[os]));
+}
+
+// 選択中のチェックやスクロール位置を動かさないよう、バッジだけを差し替える
+function refreshOsBadges() {
+  for (const repo of visibleRepos()) {
+    els.ghList.querySelector(`[data-repo="${repo.full_name}"]`)?.replaceChildren(...osBadges(repo));
+  }
 }
 
 function renderRepo(repo, ignored) {
@@ -720,6 +873,7 @@ function renderRepo(repo, ignored) {
           { className: 'gh-repo__head' },
           h('span', { className: 'gh-repo__name' }, repo.name),
           launch && badge(repo.has_pages && !repo.homepage ? 'Pages' : 'Web', 'badge--launch'),
+          h('span', { className: 'gh-repo__os', 'data-repo': repo.full_name }, osBadges(repo)),
           linked && badge('登録済み', 'badge--linked'),
           !linked && ignored.has(repo.full_name.toLowerCase()) && badge('前回除外'),
           repo.fork && badge('フォーク'),
@@ -763,8 +917,18 @@ async function loadRepos() {
     const ignored = new Set(settings.ignoredRepos);
     gh.repos = repos;
     gh.selected = new Set(repos.filter((repo) => !repo.fork && !ignored.has(repo.full_name.toLowerCase())).map((repo) => repo.full_name));
-    els.ghStatus.textContent = repos.length > 0 ? `${repos.length} 件の public リポジトリ` : 'public リポジトリがありません';
+    const summary = repos.length > 0 ? `${repos.length} 件の public リポジトリ` : 'public リポジトリがありません';
+    els.ghStatus.textContent = summary;
     renderRepoList();
+    els.ghFetchBtn.disabled = false;
+
+    const targets = selectedRepos();
+    if (targets.length === 0) return;
+    els.ghStatus.textContent = `${summary}（Windows / Linux アプリのリリースを確認中…）`;
+    const failure = await loadReleases(targets);
+    if (request !== gh.request) return;
+    refreshOsBadges();
+    els.ghStatus.textContent = failure ? `${summary}（リリースを確認できませんでした: ${failure.message}）` : summary;
   } catch (error) {
     if (request !== gh.request) return;
     els.ghStatus.textContent = '';
@@ -788,12 +952,21 @@ function openGithubDialog() {
   else els.ghUser.focus();
 }
 
-function importRepos() {
+async function importRepos() {
+  const repos = selectedRepos();
+  const request = gh.request;
+  // 一覧を出したあとにチェックを付けたリポジトリは、ここでリリースを確認する
+  els.ghImportBtn.disabled = true;
+  els.ghImportBtn.textContent = 'リリースを確認中…';
+  const failure = await loadReleases(repos);
+  if (request !== gh.request || !els.ghDialog.open) return;
+  updateImportButton();
+
   settings.useGithubImage = els.ghUseImage.checked;
   let apps = [...state.apps];
   let added = 0;
   let updated = 0;
-  for (const repo of selectedRepos()) {
+  for (const repo of repos) {
     const linked = findLinkedApp(repo, apps);
     if (!linked) {
       apps.push(appFromRepo(repo));
@@ -822,7 +995,8 @@ function importRepos() {
   saveSettings();
 
   els.ghDialog.close();
-  showToast(`GitHub から取り込みました（追加 ${added} 件・更新 ${updated} 件）`);
+  const note = failure ? '。一部のリリースは確認できなかったため、ダウンロードは次回の取り込みで入ります' : '';
+  showToast(`GitHub から取り込みました（追加 ${added} 件・更新 ${updated} 件）${note}`);
 }
 
 // ---------- イベント ----------
@@ -885,6 +1059,7 @@ els.githubBtn.addEventListener('click', openGithubDialog);
 els.emptyGithubBtn.addEventListener('click', openGithubDialog);
 els.ghForm.addEventListener('submit', (event) => {
   event.preventDefault();
+  gh.releases.clear(); // 「取得」を押したときは最新のリリースを見に行く
   loadRepos();
 });
 els.ghShowForks.addEventListener('change', () => {

@@ -467,6 +467,35 @@ textarea.field {
   line-clamp: 2;
 }
 
+.tile__downloads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.download {
+  position: relative;
+  z-index: 2;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.78rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.download:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tile__version {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
 .tile__foot {
   display: flex;
   align-items: center;
@@ -740,6 +769,11 @@ textarea.field {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+/* バッジを差し替えるための入れ物。中身がなくても隙間を作らない */
+.gh-repo__os {
+  display: contents;
 }
 
 .gh-repo__name {
