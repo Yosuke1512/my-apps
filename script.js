@@ -261,10 +261,27 @@ function isLocalPath(value) {
   return /^(~\/|\/|\.{1,2}[\\/]|[a-z]:[\\/]|\\\\|file:)/i.test(String(value ?? '').trim());
 }
 
-// 起動先の入力を開けるURL（http / https / file）に変換する。開けなければ null
+// modelab:// のような、インストール済みのアプリを起動する独自の URL。
+// ブラウザ自身が中身を解釈するもの（javascript: など）は、スクリプトを実行されるおそれがあるので除く
+const BROWSER_SCHEMES = ['http:', 'https:', 'file:', 'ftp:', 'ws:', 'wss:', 'javascript:', 'vbscript:', 'data:', 'blob:', 'about:', 'filesystem:', 'view-source:'];
+
+function appUrl(value) {
+  const text = String(value ?? '').trim();
+  if (!/^[a-z][a-z\d+.-]+:\/\//i.test(text)) return null;
+  try {
+    const url = new URL(text);
+    return BROWSER_SCHEMES.includes(url.protocol) ? null : url.href;
+  } catch {
+    return null;
+  }
+}
+
+// 起動先の入力を開けるURL（http / https / file / アプリ独自の URL）に変換する。開けなければ null
 function resolveLaunch(value, base = new URL(location.href)) {
   const text = String(value ?? '').trim();
   if (!text) return null;
+  const app = appUrl(text);
+  if (app) return app;
   let url;
   try {
     if (/^(https?|file):\/\//i.test(text)) url = new URL(text);
@@ -376,6 +393,7 @@ function renderThumb(app) {
 function renderTile(app) {
   const url = resolveLaunch(app.launch);
   const repo = safeUrl(app.repoUrl);
+  const native = appUrl(app.launch);
   const downloads = app.downloads.map(describeDownload);
   // 開ける起動先がなければ、見ている OS 向け（なければ先頭）のファイルをダウンロードする
   const main = url ? null : (downloads.find((item) => item.os === viewerOs()) ?? downloads[0]);
@@ -383,7 +401,19 @@ function renderTile(app) {
   // 名前のリンクをタイル全体に広げて、どこをクリックしても起動（またはダウンロード）する
   const href = url ?? main?.url;
   const link = href
-    ? h('a', { className: 'tile__link', href, target: '_blank', rel: 'noopener noreferrer', title: main ? `${app.name}: ${mainLabel}` : `${app.name} を起動` }, app.name)
+    ? h(
+        'a',
+        {
+          className: 'tile__link',
+          href,
+          target: !native && '_blank', // アプリの起動で空のタブを残さない
+          rel: 'noopener noreferrer',
+          title: main ? `${app.name}: ${mainLabel}` : `${app.name} を起動`,
+          // 起動できたかはブラウザから分からないので、開かないときの手順を出しておく
+          onclick: native && (() => showToast(`${app.name} を起動します。開かないときは、対応した版をインストールしてください`)),
+        },
+        app.name,
+      )
     : h('button', { type: 'button', className: 'tile__link', title: '起動先を設定', onclick: () => openDialog(app, 'launch') }, app.name);
 
   return h(
@@ -510,8 +540,10 @@ const field = (name) => els.form.elements.namedItem(name);
 function updateLaunchHint() {
   const value = field('launch').value.trim();
   const url = resolveLaunch(value);
-  let text = 'URL、またはローカルの HTML ファイル・フォルダのパス（フォルダなら中の index.html を開きます）';
-  if (value && url) {
+  let text = 'URL、modelab:// のようなアプリ独自の URL、またはローカルの HTML ファイル・フォルダのパス（フォルダなら中の index.html を開きます）';
+  if (appUrl(value)) {
+    text = '→ この URL に対応した、インストール済みのアプリを起動します';
+  } else if (value && url) {
     try {
       text = `→ ${decodeURI(url)}`;
     } catch {
@@ -520,7 +552,7 @@ function updateLaunchHint() {
   } else if (value && isLocalPath(value) && location.protocol !== 'file:') {
     text = 'ローカルのパスは、index.html をファイルとして開いたときだけ起動できます（Web 上では http(s) の URL を指定してください）';
   } else if (value) {
-    text = 'この形式は開けません（http(s) の URL か、~/ や / で始まるパスにしてください）';
+    text = 'この形式は開けません（http(s) の URL、アプリ独自の URL（名前://）、~/ や / で始まるパスのどれかにしてください）';
   }
   els.launchHint.textContent = text;
   els.launchHint.classList.toggle('is-error', Boolean(value) && !url);
